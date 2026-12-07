@@ -1,0 +1,18 @@
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: platform
+  namespace: argocd
+spec:
+  description: Shared cluster add-ons (ingress, certificates, monitoring)
+  sourceRepos:
+    - https://kubernetes.github.io/ingress-nginx
+    - https://charts.jetstack.io
+    - https://prometheus-community.github.io/helm-charts
+    - https://github.com/sudhi4devops/k8s-argocd-gitops.git
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: "*"
+  clusterResourceWhitelist:
+    - group: "*"
+      kind: "*"

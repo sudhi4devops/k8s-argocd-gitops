@@ -1,0 +1,58 @@
+name: validate
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+env:
+  KUSTOMIZE_VERSION: v5.5.0
+  KUBECONFORM_VERSION: v0.6.7
+
+jobs:
+  manifests:
+    name: lint & schema-validate manifests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install kustomize & kubeconform
+        run: |
+          curl -sSL "https://github.com/kubernetes-sigs/kustomize/releases/download/kustomize%2F${KUSTOMIZE_VERSION}/kustomize_${KUSTOMIZE_VERSION}_linux_amd64.tar.gz" \
+            | sudo tar xz -C /usr/local/bin kustomize
+          curl -sSL "https://github.com/yannh/kubeconform/releases/download/${KUBECONFORM_VERSION}/kubeconform-linux-amd64.tar.gz" \
+            | sudo tar xz -C /usr/local/bin kubeconform
+
+      - name: yamllint
+        run: pip install yamllint && yamllint .
+
+      - name: Validate overlays and Argo CD resources
+        run: ./scripts/validate.sh
+
+  diff:
+    name: rendered diff vs main
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Install kustomize
+        run: |
+          curl -sSL "https://github.com/kubernetes-sigs/kustomize/releases/download/kustomize%2F${KUSTOMIZE_VERSION}/kustomize_${KUSTOMIZE_VERSION}_linux_amd64.tar.gz" \
+            | sudo tar xz -C /usr/local/bin kustomize
+      - name: Show what each environment will change
+        run: |
+          for overlay in apps/*/overlays/*; do
+            kustomize build "$overlay" > /tmp/new.yaml
+            git worktree add -q /tmp/base origin/${{ github.base_ref }} 2>/dev/null || true
+            if [ -d "/tmp/base/$overlay" ]; then
+              kustomize build "/tmp/base/$overlay" > /tmp/old.yaml
+            else
+              : > /tmp/old.yaml
+            fi
+            echo "### $overlay" >> "$GITHUB_STEP_SUMMARY"
+            echo '```diff' >> "$GITHUB_STEP_SUMMARY"
+            diff -u /tmp/old.yaml /tmp/new.yaml >> "$GITHUB_STEP_SUMMARY" || true
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+          done

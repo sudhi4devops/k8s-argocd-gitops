@@ -1,0 +1,32 @@
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: apps
+  namespace: argocd
+spec:
+  description: Business applications (orders-api, ...)
+  sourceRepos:
+    - https://github.com/sudhi4devops/k8s-argocd-gitops.git
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: "orders-*"
+  clusterResourceWhitelist:
+    - group: ""
+      kind: Namespace
+  namespaceResourceBlacklist:
+    - group: ""
+      kind: ResourceQuota
+  roles:
+    - name: developers
+      description: Can sync and view, cannot delete
+      policies:
+        - p, proj:apps:developers, applications, get, apps/*, allow
+        - p, proj:apps:developers, applications, sync, apps/*, allow
+  syncWindows:
+    # Production changes only sync automatically in the weekly maintenance window;
+    # manual syncs stay allowed for hotfixes.
+    - kind: allow
+      schedule: "0 22 * * 4"
+      duration: 4h
+      applications: ["orders-api-prod"]
+      manualSync: true

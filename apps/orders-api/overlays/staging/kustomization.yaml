@@ -1,0 +1,52 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: orders-staging
+resources:
+  - ../../base
+images:
+  - name: ghcr.io/sudhi4devops/python-microservice-cicd
+    newTag: 1.0.0
+configMapGenerator:
+  - name: orders-api-config
+    behavior: merge
+    literals:
+      - environment=staging
+      - logLevel=INFO
+patches:
+  - target:
+      kind: Namespace
+      name: orders
+    patch: |-
+      - op: replace
+        path: /metadata/name
+        value: orders-staging
+  - target:
+      kind: HorizontalPodAutoscaler
+      name: orders-api
+    patch: |-
+      - op: replace
+        path: /spec/minReplicas
+        value: 2
+      - op: replace
+        path: /spec/maxReplicas
+        value: 4
+  - target:
+      kind: Deployment
+      name: orders-api
+    patch: |-
+      - op: replace
+        path: /spec/template/spec/containers/0/resources/requests/cpu
+        value: 200m
+      - op: replace
+        path: /spec/template/spec/containers/0/resources/limits/memory
+        value: 256Mi
+  - target:
+      kind: Ingress
+      name: orders-api
+    patch: |-
+      - op: replace
+        path: /spec/rules/0/host
+        value: orders-staging.example.com
+      - op: replace
+        path: /spec/tls/0/hosts/0
+        value: orders-staging.example.com
