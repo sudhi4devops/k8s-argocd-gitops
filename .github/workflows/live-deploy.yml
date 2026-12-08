@@ -1,0 +1,152 @@
+# Real deployment, no cloud account needed: a Kubernetes cluster (kind) is created on the runner,
+# Argo CD is installed, and it deploys everything in argocd/apps/dev from this repository, exactly as it
+# would on AKS. The run then smoke-tests the app, proves GitOps self-healing, and publishes the evidence.
+name: live-deploy
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "41 6 * * 1"   # weekly: keeps the "deploys cleanly" proof fresh
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: live-deploy
+  cancel-in-progress: true
+
+env:
+  ARGOCD_CHART_VERSION: 7.7.5
+  APP_REPO: sudhi4devops/python-microservice-cicd
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Create Kubernetes cluster (kind, 1 control plane + 2 workers)
+        uses: helm/kind-action@v1
+        with:
+          cluster_name: gitops-demo
+          config: .github/kind-config.yaml
+
+      - uses: azure/setup-helm@v4
+
+      - name: Make the app image available to the cluster
+        run: |
+          TAG=$(awk '/newTag:/ {print $2}' apps/orders-api/overlays/dev/kustomization.yaml)
+          IMAGE="ghcr.io/${APP_REPO}:${TAG}"
+          echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"
+          if docker pull "$IMAGE"; then
+            echo "IMAGE_SOURCE=pulled from GHCR" >> "$GITHUB_ENV"
+          else
+            # Package still private: build the identical image from the commit the tag points to
+            COMMIT=${TAG#sha-}
+            git clone -q "https://github.com/${APP_REPO}.git" app-src
+            git -C app-src checkout -q "$COMMIT"
+            docker build -q -t "$IMAGE" --build-arg APP_VERSION="$TAG" app-src
+            echo "IMAGE_SOURCE=built from ${APP_REPO}@${COMMIT}" >> "$GITHUB_ENV"
+          fi
+          kind load docker-image "$IMAGE" --name gitops-demo
+
+      - name: Install Argo CD
+        run: |
+          helm repo add argo https://argoproj.github.io/argo-helm >/dev/null
+          helm install argocd argo/argo-cd --version "$ARGOCD_CHART_VERSION" \
+            --namespace argocd --create-namespace --wait --timeout 10m \
+            --set configs.params."server\.insecure"=true
+
+      - name: Bootstrap the app-of-apps (same root app Terraform installs on AKS)
+        run: |
+          cat <<APP | kubectl apply -f -
+          apiVersion: argoproj.io/v1alpha1
+          kind: Application
+          metadata:
+            name: root
+            namespace: argocd
+          spec:
+            project: default
+            source:
+              repoURL: https://github.com/${{ github.repository }}.git
+              targetRevision: ${{ github.sha }}
+              path: argocd/apps/dev
+            destination:
+              server: https://kubernetes.default.svc
+              namespace: argocd
+            syncPolicy:
+              automated:
+                prune: true
+                selfHeal: true
+          APP
+
+      - name: Wait for Argo CD to sync every application
+        run: |
+          for i in $(seq 1 60); do
+            total=$(kubectl -n argocd get applications --no-headers 2>/dev/null | wc -l)
+            synced=$(kubectl -n argocd get applications -o jsonpath='{range .items[*]}{.status.sync.status}{"\n"}{end}' | grep -c '^Synced$' || true)
+            echo "[$i] $synced/$total applications synced"
+            if [ "$total" -ge 6 ] && [ "$synced" -eq "$total" ]; then break; fi
+            sleep 15
+          done
+          kubectl -n argocd get applications
+          kubectl -n orders-dev rollout status deploy/orders-api --timeout=5m
+
+      - name: Smoke test the deployed app
+        run: |
+          kubectl -n orders-dev port-forward svc/orders-api 8080:80 >/dev/null 2>&1 &
+          for i in $(seq 1 20); do curl -fsS localhost:8080/health && break; sleep 2; done
+          mkdir -p evidence
+          {
+            echo "GET /health";  curl -fsS localhost:8080/health; echo
+            echo "GET /version"; curl -fsS localhost:8080/version; echo
+            echo "POST /orders"
+            curl -fsS -X POST localhost:8080/orders -H 'content-type: application/json' \
+              -d '{"customer":"live-deploy","item":"widget","quantity":2}'; echo
+          } | tee evidence/03-smoke-test.txt
+
+      - name: Prove GitOps self-healing (drift is reverted automatically)
+        run: |
+          start=$(date +%s)
+          kubectl -n orders-dev delete deployment orders-api --wait=true
+          echo "Deleted the orders-api deployment by hand (simulated drift)"
+          until kubectl -n orders-dev get deployment orders-api >/dev/null 2>&1; do sleep 2; done
+          kubectl -n orders-dev rollout status deploy/orders-api --timeout=5m
+          echo "Argo CD restored orders-api from Git in $(( $(date +%s) - start ))s" | tee evidence/04-self-heal.txt
+
+      - name: Capture evidence
+        if: always()
+        run: |
+          mkdir -p evidence
+          {
+            echo "Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+            echo "Commit deployed: ${{ github.sha }}"
+            echo "Captured (UTC): $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            echo "App image: $IMAGE ($IMAGE_SOURCE)"
+          } > evidence/00-run-info.txt
+          kubectl get nodes -o wide > evidence/01-nodes.txt
+          kubectl -n argocd get applications -o wide > evidence/02-argocd-applications.txt
+          kubectl get pods -A -o wide > evidence/05-pods.txt
+          kubectl -n orders-dev get all,networkpolicy,pdb,hpa,ingress -o wide > evidence/06-orders-namespace.txt
+          kubectl get ns orders-dev --show-labels > evidence/07-pod-security.txt
+          {
+            echo "## Live GitOps deployment"
+            echo
+            echo "Kubernetes cluster created on the runner, Argo CD installed, and everything in \`argocd/apps/dev\` deployed from commit \`${GITHUB_SHA::7}\`."
+            echo
+            echo '### Argo CD applications'; echo '```'; cat evidence/02-argocd-applications.txt; echo '```'
+            echo '### Smoke test'; echo '```'; cat evidence/03-smoke-test.txt 2>/dev/null; echo '```'
+            echo '### Self-healing'; echo '```'; cat evidence/04-self-heal.txt 2>/dev/null; echo '```'
+            echo '### orders-dev namespace'; echo '```'; cat evidence/06-orders-namespace.txt; echo '```'
+            echo '### Nodes'; echo '```'; cat evidence/01-nodes.txt; echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: live-deploy-evidence-${{ github.run_number }}
+          path: evidence/
+          retention-days: 90
