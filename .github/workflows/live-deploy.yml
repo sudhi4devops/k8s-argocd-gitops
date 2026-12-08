@@ -26,7 +26,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Create Kubernetes cluster (kind, 1 control plane + 2 workers)
         uses: helm/kind-action@v1
@@ -34,7 +34,7 @@ jobs:
           cluster_name: gitops-demo
           config: .github/kind-config.yaml
 
-      - uses: azure/setup-helm@v4
+      - uses: azure/setup-helm@v5
 
       - name: Cluster add-ons a cloud provides (load balancer, metrics)
         run: |
@@ -187,7 +187,7 @@ jobs:
             echo '### Nodes'; echo '```'; cat evidence/01-nodes.txt; echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: live-deploy-evidence-${{ github.run_number }}
