@@ -1,6 +1,7 @@
 # Kubernetes GitOps with Argo CD (app-of-apps + Kustomize)
 
 ![validate](https://github.com/sudhi4devops/k8s-argocd-gitops/actions/workflows/validate.yml/badge.svg)
+![live-deploy](https://github.com/sudhi4devops/k8s-argocd-gitops/actions/workflows/live-deploy.yml/badge.svg)
 ![Argo CD](https://img.shields.io/badge/Argo%20CD-app--of--apps-EF7B4D?logo=argo)
 ![Kustomize](https://img.shields.io/badge/Kustomize-overlays-326CE5?logo=kubernetes)
 
@@ -21,6 +22,22 @@ flowchart LR
   APP --> K8S[(AKS cluster)]
   PLAT --> K8S
 ```
+
+## Live deployment
+
+Every push (and every Monday) [`live-deploy`](.github/workflows/live-deploy.yml) **really deploys this
+repository**: it creates a 3-node Kubernetes cluster (kind) on the runner, adds what a cloud cluster provides
+(MetalLB load balancer, metrics-server), installs Argo CD and points the same root app-of-apps at
+`argocd/apps/dev` that Terraform installs on AKS. It then verifies:
+
+| Check | Result |
+|---|---|
+| All Argo CD applications (root, projects, ingress-nginx, cert-manager, kube-prometheus-stack, orders-api) | **Synced + Healthy** |
+| orders-api smoke test: `/health`, `/version`, create an order | **passes** |
+| Self-healing: the orders-api Deployment is deleted by hand | **Argo CD restores it from Git in ~8 s** |
+
+📄 **Latest evidence:** [run summary](https://github.com/sudhi4devops/k8s-argocd-gitops/actions/runs/48009929656) (applications, smoke test, self-heal, namespace, nodes) and
+the `live-deploy-evidence` artifact.
 
 ## Repository layout
 
