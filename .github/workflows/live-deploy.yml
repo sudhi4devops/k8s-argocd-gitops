@@ -36,6 +36,34 @@ jobs:
 
       - uses: azure/setup-helm@v4
 
+      - name: Cluster add-ons a cloud provides (load balancer, metrics)
+        run: |
+          # MetalLB gives LoadBalancer services an IP from the kind docker network, like Azure LB on AKS
+          kubectl apply -f https://raw.githubusercontent.com/metallb/metallb/v0.16.2/config/manifests/metallb-native.yaml
+          kubectl -n metallb-system rollout status deploy/controller --timeout=5m
+          kubectl -n metallb-system wait pod -l component=speaker --for=condition=Ready --timeout=5m
+          SUBNET=$(docker network inspect kind -f '{{range .IPAM.Config}}{{.Subnet}} {{end}}' | tr ' ' '\n' | grep -m1 '\.')
+          PREFIX=$(echo "$SUBNET" | cut -d. -f1-2)
+          cat <<LB | kubectl apply -f -
+          apiVersion: metallb.io/v1beta1
+          kind: IPAddressPool
+          metadata:
+            name: kind
+            namespace: metallb-system
+          spec:
+            addresses: ["${PREFIX}.255.200-${PREFIX}.255.250"]
+          ---
+          apiVersion: metallb.io/v1beta1
+          kind: L2Advertisement
+          metadata:
+            name: kind
+            namespace: metallb-system
+          LB
+          # metrics-server so the HorizontalPodAutoscaler can read CPU usage
+          helm repo add metrics-server https://kubernetes-sigs.github.io/metrics-server/ >/dev/null
+          helm install metrics-server metrics-server/metrics-server -n kube-system --wait \
+            --set args={--kubelet-insecure-tls}
+
       - name: Make the app image available to the cluster
         run: |
           TAG=$(awk '/newTag:/ {print $2}' apps/orders-api/overlays/dev/kustomization.yaml)
@@ -92,8 +120,23 @@ jobs:
             if [ "$total" -ge 6 ] && [ "$synced" -eq "$total" ]; then break; fi
             sleep 15
           done
-          kubectl -n argocd get applications
           kubectl -n orders-dev rollout status deploy/orders-api --timeout=5m
+          echo "Waiting for all applications to report Healthy"
+          for i in $(seq 1 40); do
+            unhealthy=$(kubectl -n argocd get applications -o jsonpath='{range .items[*]}{.metadata.name}={.status.health.status}{"\n"}{end}' | grep -v '=Healthy$' || true)
+            [ -z "$unhealthy" ] && break
+            echo "[$i] not yet healthy: $(echo $unhealthy)"
+            sleep 15
+          done
+          kubectl -n argocd get applications
+
+      - name: Explain anything that is not Healthy
+        if: always()
+        run: |
+          for app in $(kubectl -n argocd get applications -o jsonpath='{.items[*].metadata.name}'); do
+            kubectl -n argocd get application "$app" -o jsonpath='{range .status.resources[*]}{.kind}/{.namespace}/{.name}: {.health.status} {.health.message}{"\n"}{end}' \
+              | grep -vE ': (Healthy)? *$' | sed "s|^|$app  |" || true
+          done
 
       - name: Smoke test the deployed app
         run: |
