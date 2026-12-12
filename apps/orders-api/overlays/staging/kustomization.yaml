@@ -41,6 +41,17 @@ patches:
         path: /spec/template/spec/containers/0/resources/limits/memory
         value: 256Mi
   - target:
+      kind: ResourceQuota
+      name: orders-quota
+    patch: |-
+      - op: replace
+        path: /spec/hard
+        value:
+          requests.cpu: "2"
+          requests.memory: 2Gi
+          limits.memory: 3Gi
+          pods: "10"
+  - target:
       kind: Ingress
       name: orders-api
     patch: |-

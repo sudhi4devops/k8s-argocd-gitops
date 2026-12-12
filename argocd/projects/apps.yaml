@@ -13,9 +13,8 @@ spec:
   clusterResourceWhitelist:
     - group: ""
       kind: Namespace
-  namespaceResourceBlacklist:
-    - group: ""
-      kind: ResourceQuota
+  # ResourceQuota and LimitRange are now part of each app's base (sized per overlay), so they are
+  # no longer blacklisted; changing them still needs a reviewed pull request like any other change.
   roles:
     - name: developers
       description: Can sync and view, cannot delete

@@ -42,6 +42,17 @@ patches:
     name: orders-api
 - patch: |-
     - op: replace
+      path: /spec/hard
+      value:
+        requests.cpu: "1"
+        requests.memory: 1Gi
+        limits.memory: 2Gi
+        pods: "8"
+  target:
+    kind: ResourceQuota
+    name: orders-quota
+- patch: |-
+    - op: replace
       path: /spec/rules/0/host
       value: orders-dev.example.com
     - op: replace
