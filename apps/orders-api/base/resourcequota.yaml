@@ -1,0 +1,12 @@
+# Caps what the whole namespace can claim, so one runaway workload cannot starve the cluster.
+# Sized for HPA maxReplicas + 1 surge pod during a rollout; overlays tune it per environment.
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: orders-quota
+spec:
+  hard:
+    requests.cpu: "2"
+    requests.memory: 2Gi
+    limits.memory: 4Gi
+    pods: "10"

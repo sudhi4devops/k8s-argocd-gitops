@@ -173,7 +173,8 @@ jobs:
           kubectl get nodes -o wide > evidence/01-nodes.txt
           kubectl -n argocd get applications -o wide > evidence/02-argocd-applications.txt
           kubectl get pods -A -o wide > evidence/05-pods.txt
-          kubectl -n orders-dev get all,networkpolicy,pdb,hpa,ingress -o wide > evidence/06-orders-namespace.txt
+          kubectl -n orders-dev get all,networkpolicy,pdb,hpa,ingress,resourcequota,limitrange -o wide > evidence/06-orders-namespace.txt
+          kubectl -n orders-dev describe resourcequota orders-quota > evidence/08-resource-quota.txt || true
           kubectl get ns orders-dev --show-labels > evidence/07-pod-security.txt
           {
             echo "## Live GitOps deployment"
@@ -184,6 +185,7 @@ jobs:
             echo '### Smoke test'; echo '```'; cat evidence/03-smoke-test.txt 2>/dev/null; echo '```'
             echo '### Self-healing'; echo '```'; cat evidence/04-self-heal.txt 2>/dev/null; echo '```'
             echo '### orders-dev namespace'; echo '```'; cat evidence/06-orders-namespace.txt; echo '```'
+            echo '### Resource quota usage'; echo '```'; cat evidence/08-resource-quota.txt 2>/dev/null; echo '```'
             echo '### Nodes'; echo '```'; cat evidence/01-nodes.txt; echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 

@@ -1,0 +1,21 @@
+# Defaults for any container that does not set its own resources (needed because the quota
+# above makes requests and memory limits mandatory), plus a per-container ceiling.
+# No default CPU limit on purpose: CPU is throttled by requests, not capped (matches the Deployment).
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: orders-limits
+spec:
+  limits:
+    - type: Container
+      defaultRequest:
+        cpu: 100m
+        memory: 128Mi
+      default:
+        memory: 256Mi
+      min:
+        cpu: 10m
+        memory: 32Mi
+      max:
+        cpu: "1"
+        memory: 1Gi

@@ -43,8 +43,8 @@ the `live-deploy-evidence` artifact.
 
 ```
 apps/orders-api/
-├── base/                 # Deployment, Service, HPA, PDB, NetworkPolicy, Ingress, ServiceAccount
-└── overlays/{dev,staging,prod}/   # replicas, resources, image tag, hostnames, log level
+├── base/                 # Deployment, Service, HPA, PDB, NetworkPolicy, Ingress, ServiceAccount, ResourceQuota, LimitRange
+└── overlays/{dev,staging,prod}/   # replicas, resources, quota size, image tag, hostnames, log level
 argocd/
 ├── projects/             # AppProjects: RBAC, allowed repos/namespaces, prod sync window
 └── apps/{dev,staging,prod}/       # Applications loaded by the root app
@@ -64,6 +64,7 @@ scripts/
 | **Zero-downtime** rollouts (`maxUnavailable: 0`), readiness/liveness probes, **PDB**, zone spread | `base/` |
 | **HPA** autoscaling, tuned per environment | `base/hpa.yaml` + overlays |
 | **Default-deny NetworkPolicies** with explicit allows | `base/networkpolicy.yaml` |
+| **ResourceQuota + LimitRange** per namespace (dev 1 CPU / 1Gi, staging 2 / 2Gi, prod 4 / 4Gi requested), defaults for containers without resources | `base/resourcequota.yaml`, `base/limitrange.yaml` + overlays |
 | **Workload Identity** service account (no secrets in pods) | `base/serviceaccount.yaml` |
 | Environment **promotion** as a Git change | `scripts/promote.sh` |
 | Shift-left validation and **rendered diffs** on every PR | `.github/workflows/validate.yml` |

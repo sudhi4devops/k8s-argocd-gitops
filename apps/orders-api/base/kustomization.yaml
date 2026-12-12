@@ -7,6 +7,8 @@ labels:
       app.kubernetes.io/managed-by: argocd
 resources:
   - namespace.yaml
+  - resourcequota.yaml
+  - limitrange.yaml
   - serviceaccount.yaml
   - deployment.yaml
   - service.yaml
